@@ -63,19 +63,35 @@ const options = {
   second: 'numeric',
 };
 
+// Escape HTML-significant characters so untrusted RSS content cannot inject
+// markup/scripts when the generated Markdown is rendered as HTML.
+const escapeHtml = (value) => String(value || '').replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+}[char]));
+
+// Only allow http(s) URLs through; anything else (e.g. javascript:) is dropped.
+const sanitizeUrl = (value) => (/^https?:\/\//i.test(value || '') ? value : '');
+
 return Object.keys(feeds).forEach(async (service, i) => {
     await setTimeout( () => {
         (async () => {
           const url = feeds[service].url;
           console.log(`fetching ${url}`);
           let feed = await parser.parseURL(url);
-          let md_contents = `# ${feed.title}\r\r`;
+          let md_contents = `# ${escapeHtml(feed.title)}\r\r`;
 
           feed.items.forEach(item => {
             const dateOriginal = new Date(item.pubDate);
-            const mediathumbnail = item.mediathumbnail ? item.mediathumbnail.$.url : '';
+            const mediathumbnail = sanitizeUrl(item.mediathumbnail ? item.mediathumbnail.$.url : '');
             const date = item.pubDate ? dateOriginal.toLocaleDateString(feeds[service].locale, options) : '';
-            md_contents += `## [${item.title}](${item.link}?at_campaign=githubrss)\r![${item.title}](${mediathumbnail})\r\r_${date}_\r\r${item.contentSnippet}\r\r\r`;
+            const title = escapeHtml(item.title);
+            const link = sanitizeUrl(item.link);
+            const contentSnippet = escapeHtml(item.contentSnippet);
+            md_contents += `## [${title}](${link}?at_campaign=githubrss)\r![${title}](${mediathumbnail})\r\r_${date}_\r\r${contentSnippet}\r\r\r`;
           });
           console.log(`writing ${service}`);
           return fs.writeFileSync(`./${service}.md`, md_contents);
